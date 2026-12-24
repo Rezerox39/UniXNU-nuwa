@@ -1,0 +1,9 @@
+# Required firmware inputs: relative path | source | SHA-256 | consumer
+# Existing local Adreno 740 firmware reused from /home/abhi/hakios-nuwa/firmware-a740/
+a740_sqe.fw | /home/abhi/hakios-nuwa/firmware-a740/a740_sqe.fw | local | Adreno740
+a740_zap.mdt | /home/abhi/hakios-nuwa/firmware-a740/a740_zap.mdt | local | Adreno740
+a740_zap.b00 | /home/abhi/hakios-nuwa/firmware-a740/a740_zap.b00 | local | Adreno740
+a740_zap.b01 | /home/abhi/hakios-nuwa/firmware-a740/a740_zap.b01 | local | Adreno740
+a740_zap.b02 | /home/abhi/hakios-nuwa/firmware-a740/a740_zap.b02 | local | Adreno740
+a740_zap.mbn | /home/abhi/hakios-nuwa/firmware-a740/a740_zap.mbn | local | Adreno740
+gmu_gen70200.bin | /home/abhi/hakios-nuwa/firmware-a740/gmu_gen70200.bin | local | Adreno740

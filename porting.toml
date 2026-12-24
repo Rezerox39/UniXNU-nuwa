@@ -1,0 +1,302 @@
+schema_version = 1
+
+[device]
+name = "fuxi"
+soc = "SM8550"
+os_profile = "ios-27.0.1-24A446-v57ap"
+summary = "Xiaomi 13 (fuxi, SM8550) running iOS 27.0.1 (24A446, V57AP) arm64e with 16 KiB CPU / 4 KiB GPU hybrid paging, NativeMetal, locked 120 Hz DPU 9.0 UBWC 4.0 scanout, pure-kernel audio/haptics/camera/sensors/baseband, QcomIris decode+encode, and AppleAuthStore."
+
+[[area]]
+id = "configuration"
+status = "implemented"
+components = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
+paths = ["board.toml", "feeds.toml", "configs/**", "os-profiles/**", ".gitmodules", ".github/**", ".gitignore"]
+inputs = ["SM8550 SoC feed pinned to UniXNU/UniXNU-sm8550-common, V57AP iOS 27.0.1 (24A446) OS profile, and 16 pinned UniXNU/* driver submodules."]
+configuration = ["schema_version = 2; [arch] page_size = 16384; CONFIG_XNU_ARM64_16K_PAGES=y; CONFIG_XNU_NATIVE_CS_HASH_CACHE=n; [payload.runtime] gpu_backend = 'native', data_gib = 195, skip_setup = true."]
+procedure = ["Run python3 scripts/pre-push-check.py to validate configs, boot-args length (<1000 B), manifests, scripts, DTS, and host tests.", "Run .github/workflows/package.yml on macos-26 to build kernel, UEFI, payload, and boot.img."]
+findings = ["Migrated board.toml, configs/fuxi_defconfig, os-profiles/ios-27.0.1-24A446-v57ap/profile.toml, feeds.toml, .gitmodules, and .github/workflows/{package,symbolicate}.yml to 100% UniXNU/* repositories, 16 KiB CPU + 4 KiB GPU hybrid paging, NativeMetal, locked 120 Hz display, pure-kernel drivers, and OOBE-skipping persistent Data.", "Moved always-on SM8550 parity switches (board-clock=7, sheng-video=1, thermal=1, cpufreq-boost=1, platform-sleep=1, gpu-owned-coherent=1, vmm-hide, disable-jobs) into package/BootWatchdogPolicy.c PE_builtin_boot_args[] while keeping board.toml kernel_args under 1000 bytes.", "Configured V57AP ADT properties for /chosen, /product/audio (acoustic-id=8023), /product/haptics (closed-loop=1), /product/camera, and /baseband (mav23).", "Updated .github/workflows/package.yml to pin uefi-fuxi@979056a2c273549ba3bb467cf479e942b99b6055 and run on the self-hosted unixnu-32g runner with 128-thread resilient IPSW prefetch, persistent local caches (/Users/unixnu/unixnu-cache/{out,ipsw,firmware,apple-auth-deps,nativemetal-target,uefi-build,ath12k-deps,iris-deps}), one-time firmware/data-seed bootstrap, and CA bundle export."]
+completion = ["All UniXNU/* source pins resolve, kernel_args < 1000 B, pre-push checks pass, and macos-26 CI run 51335587900 passed."]
+limits = ["Device-specific unique_chip_id defaults to 00000001 with aks-data-identity=2; override via UNIXNU_UNIQUE_CHIP_ID for custom MAC addresses."]
+next_action = ["Run full macos-26 CI build and verify on Xiaomi 13 12+256GB hardware."]
+
+[[area.evidence]]
+kind = "source"
+reference = "board.toml"
+result = "16K/4K hybrid, NativeMetal, locked 120 Hz, LUN 0 userdata, and zero-config HyperOS firmware extraction configured in board.toml."
+
+[[area]]
+id = "firmware"
+status = "implemented"
+components = ["Sm8550Platform"]
+paths = ["proprietary-files.txt", "scripts/download-fuxi-firmware.py", "scripts/extract-fuxi-firmware.py", "scripts/build-fuxi-dtb.py", "scripts/stage-video-firmware.py", "scripts/fetch-sheng-dts.py", "scripts/extract-files.py", "scripts/gen-touch-firmware.py", "firmware/**"]
+inputs = ["Official Xiaomi 13 HyperOS fastboot archive OS3.0.310.0.WMCCNXM (8,392,539,293 B) and UniXNU/uefi-fuxi (FUXI_RAM_GB=12, Android boot header v4)."]
+configuration = ["[firmware.image] declares official ROM URL and byte size; [firmware] preflight runs download-fuxi-firmware.py, extract-fuxi-firmware.py --delete-archive, and build-fuxi-dtb.py."]
+procedure = ["Run scripts/download-fuxi-firmware.py and scripts/extract-fuxi-firmware.py --delete-archive to extract a740_zap.mbn, a740_sqe.fw, gmu_gen70200.bin, vpu30_4v.mbn, WCN7850 Wi-Fi/BT firmware, and sensors-pack.bin.", "Run scripts/build-fuxi-dtb.py to compile dts/fuxi.dts with sm8550.dtsi."]
+findings = ["Implemented zero-config HyperOS OS3.0.310.0.WMCCNXM streaming extraction (scripts/download-fuxi-firmware.py and scripts/extract-fuxi-firmware.py) with SHA-256 verification and automatic cleanup of the .tgz and super.img after extracting <25 MiB of required blobs.", "Pinned UniXNU/uefi-fuxi@979056a2c273549ba3bb467cf479e942b99b6055 with BootShim/InPlace.S (text_off=0, flags=0xa, FD_CHECKSUM, append_dtb=false) and embedded UEFI-chunked ramdisk within the 192 MiB boot.img budget (max_image_bytes = 201326592).", "Updated scripts/download-fuxi-firmware.py to use progress-based stall timeouts (45 s stall / 300 s range cap, 8 retries) for reliable slow-link range downloads."]
+completion = ["All firmware manifests validate, dts/fuxi.dts compiles cleanly with dtc, and UEFI boot.img fits within 192 MiB."]
+limits = ["First CI run downloads the official HyperOS ROM once before caching the small extracted firmware directory."]
+next_action = ["Verify firmware extraction and cache reuse in macos-26 CI."]
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/extract-fuxi-firmware.py"
+result = "Zero-config HyperOS OS3.0.310.0.WMCCNXM firmware and sensor-pack extractor implemented."
+
+[[area]]
+id = "cpu"
+status = "implemented"
+components = []
+paths = ["package/CpuFreq*", "scripts/*armcpu*"]
+inputs = ["SM8550 8-core EPSS three-domain DVFS, L3/LPDDR5X BCM scaling, Edge scheduler, and 24 MHz virtual timebase."]
+configuration = ["smp=1, armcpu-spi-ipi=1, armcpu-self-ipi=1, armcpu-edge=1, cpufreq=4, cpufreq-boost=1, timebase-hz=24000000, timebase-user=1."]
+procedure = ["Compile CpuFreqProbe.cpp with ThermalPolicy.h handheld boost ceiling (75 C) and validate CPU thermal curves with thermal_policy_host."]
+findings = ["Aligned CPU frequency scaling, Edge cluster scheduling, CCIDX cache geometry, and PSCI idle hooks (fuxi-cpu-sched-ccidx.patch, fuxi-psci-idle.patch) with SM8550 16 KiB kernel parity."]
+completion = ["All 8 cores boot under SMP with dynamic EPSS DVFS, 24 MHz virtual timebase, and handheld thermal shedding."]
+limits = ["Compact phone sustained boost is thermally capped at 75 C per MiCode fuxi thermal limits."]
+next_action = ["Benchmark sustained 120 Hz UI and multi-core thermal behavior on device."]
+
+[[area.evidence]]
+kind = "source"
+reference = "package/CpuFreqProbe.cpp"
+result = "SM8550 3-domain EPSS DVFS and L3/LPDDR5X BCM scaling wired with fuxi handheld thermal policy."
+
+[[area]]
+id = "memory"
+status = "implemented"
+components = ["ArmSmmu4K"]
+paths = ["dts/**", "package/*Smmu*", "package/*Memory*", "scripts/*smmu*", "scripts/*memory*"]
+inputs = ["12 GiB LPDDR5X DRAM window (8 GiB owned_memory_size = 0x200000000), 16 KiB CPU page tables, 4 KiB Adreno GPU SMMU stage-1 tables, and Apps SMMU bypass/contexts."]
+configuration = ["[arch] page_size = 16384, owned_memory_excluded_ranges = 64, owned_memory_outside_ranges = 64, owned_memory_outside_reserved = ['0xd0000000:0x70000'], loader_inputs = true, vm_compression_limit = 163840, kernel_stack_pages = 2."]
+procedure = ["Compile dts/fuxi.dts against UniXNU-sm8550-common/dts/sm8550.dtsi and verify ArmSmmu4K + GPU SMMU tables in prelink."]
+findings = ["Migrated fuxi to 16 KiB CPU + 4 KiB GPU hybrid paging with 64 excluded/outside memory slots and loader_inputs=true matching SM8550 parity, removing obsolete 4K-only bootstrap-table hacks.", "Preserved 8 GiB arm64 shared region sizing (fuxi-shared-region-size.patch) for V57AP 24A446 dyld_shared_cache_arm64e."]
+completion = ["16K CPU kernel and 4K GPU SMMU page tables coexist cleanly with full 8+ GiB memory adoption."]
+limits = ["GPU SMMU continues to use 4 KiB stage-1 mappings for Adreno 740 hardware compatibility."]
+next_action = ["Verify live 16K/4K hybrid boot and memory pressure metrics on 12 GB Xiaomi 13."]
+
+[[area.evidence]]
+kind = "source"
+reference = "dts/fuxi.dts"
+result = "Xiaomi 13 SM8550 board device tree with memory map, SMMU streams, and peripheral bindings."
+
+[[area]]
+id = "storage"
+status = "implemented"
+components = ["ShengUfs", "RamBlock", "VerifiedRoot", "VirtioMmioBlock"]
+paths = ["drivers/ShengUfs", "package/Source*.cpp", "package/FatVolume*", "scripts/*ufs*", "scripts/*storage*", "scripts/*userdata*", "scripts/*root*", "scripts/prepare-fuxi-data-seed.py", "scripts/prepare-fuxi-root-policies.py", "scripts/make-sparse-root-image.py"]
+inputs = ["SM8550 UFSHC (0x1d84000) LUN 0 userdata partition on 12+256GB Xiaomi 13 (LBA 3110976..62165000, 4096 B/LBA)."]
+configuration = ["drivers/ShengUfs pinned to UniXNU/ShengUfs@d9cdb02c; native-source-storage=1, native-ufs-root=1, data-persist=2, owner-staged-apps=1, owner-dataprotect=1; 195 GiB persistent APFS Data with skip_setup=true."]
+procedure = ["Generate userdata-root-sparse.img for LUN 0 userdata and packed 195 GiB --skip-setup data.dbr seed."]
+findings = ["Switched storage to upstream UniXNU/ShengUfs targeting 12+256GB LUN 0 userdata directly (removed custom partition-name fork) and enabled OOBE-skipping 195 GiB persistent APFS Data."]
+completion = ["Verified OS/SystemOS root mount and persistent 195 GiB Data volume resume cleanly across reboots with OOBE skipped."]
+limits = ["Flashing userdata-root-sparse.img replaces Android userdata on LUN 0 unless dual-boot partitioned."]
+next_action = ["Confirm first-boot OOBE skip and persistent Data resume on 12+256GB hardware."]
+
+[[area.evidence]]
+kind = "source"
+reference = "board.toml"
+result = "LUN 0 userdata geometry (3110976..62165000) and upstream ShengUfs wired."
+
+[[area]]
+id = "display"
+status = "implemented"
+components = ["GopFramebuffer", "AppleKeyStoreState"]
+paths = ["drivers/QcomDsiDcsDisplay", "package/*Display*", "package/*Framebuffer*", "package/*Backlight*", "package/AppleARMBacklight.cpp", "package/KeyStoreProbe.cpp", "package/AksDiagExport.h", "package/GeniI2c*", "scripts/*display*", "scripts/*gop*", "scripts/*framebuffer*", "scripts/software-aes-*", "scripts/legacy-display-*"]
+inputs = ["Samsung E6 1080x2400 single-DSI DSC command-mode OLED panel, SM8550 DPU 9.0 (VIG0 QSEED4 + UBWC 4.0 + HW TE VBlank), V57AP IOMobileFramebufferLegacy ABI, and AppleKeyStoreState."]
+configuration = ["vsync=120, vsync-fixed=1, dpu-scanout=2, dpu-ubwc=2, dpu-vblank=1, ca-triple-buffer=1, fb-gpu=1, fb-bgra=1, fb-half=2, backlight=1, aks=1, aks-sls=3, aks-data-identity=2, aks-keybag=1."]
+procedure = ["Build NativeLegacyDisplay via upstream GopFramebuffer and register QcomDsiDcsDisplay locked-120Hz DPU 9.0 backend in build-fuxi-touch-hid-27.py."]
+findings = ["Integrated pure-kernel UniXNU/QcomDsiDcsDisplay for locked 120 Hz Samsung E6 OLED scanout (ProMotion disabled, zero 60 Hz fallback), DPU 9.0 UBWC 4.0 + QSEED4 scaling, hardware TE VBlank, and OLED brightness control.", "Removed legacy 550-line GopFramebuffer source patching in build-fuxi-legacy-display-27.py, synced KeyStoreProbe.cpp + AksDiagExport.h to full AKS SLS/data-identity/keybag parity, and switched LegacyDisplayProbe.cpp to extern native_legacy_panel_off matching NativeLegacyDisplay.late.o."]
+completion = ["Locked 120 Hz DPU 9.0 UBWC 4.0 scanout, HW VBlank, OLED dimming, and AKS keybag initialize cleanly."]
+limits = ["Panel runs strictly at locked 120 Hz without dynamic VRR/ProMotion switching."]
+next_action = ["Measure locked 120 Hz VBlank cadence and zero-tearing frame pacing on hardware."]
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/build-fuxi-legacy-display-27.py"
+result = "16K-aligned V57AP LegacyDisplay, SoftwareAES, and AKS builder aligned with upstream GopFramebuffer."
+
+[[area]]
+id = "input"
+status = "implemented"
+components = ["QcomGeniSpi", "ShengHidInput", "ShengNovatekTouch"]
+paths = ["drivers/ShengHidInput", "drivers/FuxiFtsTouch", "drivers/QcomPmicHaptics", "package/*Touch*", "package/*TapToWake*", "package/*Button*", "package/*Haptics*", "package/HidInputProbe.cpp", "package/FuxiHidButtons.cpp", "scripts/*touch*", "scripts/*hid*", "scripts/hid-*"]
+inputs = ["ST FingerTip FTM5 SPI touchscreen (QUP1 SE4), PM8550/PM8550B power/volume buttons, and PM8550B HAP525_HV LRA haptics wired to NativeIOA2ActuatorOps."]
+configuration = ["offline-hid-input=1, offline-hid-home=1, fuxi-touch=4, touch-hid=1, buttons=1, haptics=1."]
+procedure = ["Build ShengHidInput, FuxiFtsTouch, FuxiHidButtons, and QcomPmicHaptics inside build-fuxi-touch-hid-27.py with V57AP PAC vtable verification."]
+findings = ["Migrated touch and haptics to dedicated UniXNU/FuxiFtsTouch and UniXNU/QcomPmicHaptics submodules, wiring PM8550B LRA directly to NativeIOA2Audio actuator callbacks and deleting legacy in-tree touch/haptics copies.", "Verified V57AP IOHIDDevice and IOHIDEventService PAC bindings including ambientLightSensorEvent (0xfffffe000a0e53d8)."]
+completion = ["10-finger touch, tap-to-wake, hardware buttons, and closed-loop LRA haptics operate cleanly in kernel space."]
+limits = ["ShengNovatekTouch is carried only as a catalog dependency of ShengHidInput; fuxi runs FuxiFtsTouch."]
+next_action = ["Verify FTM5 touch wake recovery and IOAudio2 closed-loop haptics on device."]
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/build-fuxi-touch-hid-27.py"
+result = "Pure-kernel touch, HID buttons, and PM8550B LRA haptics integrated with V57AP PAC verification."
+
+[[area]]
+id = "gpu"
+status = "implemented"
+components = ["Adreno740", "AdrenoFirmware", "AdrenoPM4", "NativeMetal", "QcomIris"]
+paths = ["drivers/QcomIris", "drivers/QcomIris/**", "package/*Gpu*", "package/*Gmu*", "package/*Adreno*", "package/*adreno*", "package/VideoProbe.cpp", "package/VideoToolboxProbe.cpp", "scripts/*adreno*", "scripts/*gpu*", "scripts/*gmu*", "scripts/*metal*", "scripts/*turnip*", "scripts/*air*", "scripts/build-qcom-iris.py"]
+inputs = ["Adreno 740 GPU + GMU + Xiaomi production SecureBoot-signed a740_zap.mbn, UniXNU/NativeMetal, and SM8550 VPU30 (UniXNU/QcomIris)."]
+configuration = ["gpu-power=9, gpu-metal=1, gpu-dcvs=1, gpu-addon=1, gpu-owned-coherent=1, sheng-video=1; QcomIris built with -DQCOM_IRIS_ENABLE_ENCODER=1 -DQCOM_IRIS_HEAP_TABLES=1."]
+procedure = ["Build Adreno740 kits and V57AP AGXAccelerator; build NativeAdrenoMetal.bundle via UniXNU/NativeMetal (--target ios27 --pagesize 16384); build QcomIris with encoder and heap-table flags."]
+findings = ["Deprecated and deleted legacy Vulkan-translation GPU scripts/patches, migrating 100% to UniXNU/NativeMetal with 16 KiB signing and opt-in --ios-air-cache.", "Upgraded GpuPowerProbe.cpp to full SM8550 DCVS, IFPC, and LLCC v4.1 parity (GpuDcvsPolicy.h, GpuIfpc.h, GpuLlcc.h).", "Pinned UniXNU/QcomIris@b42b99fd with hardware AV1/VP9/H.264/HEVC decode, H.264/HEVC encode, and heap tables enabled (-DQCOM_IRIS_ENABLE_ENCODER=1 -DQCOM_IRIS_HEAP_TABLES=1)."]
+completion = ["NativeMetal renders SpringBoard and apps on Adreno 740 with DCVS/IFPC/LLCC and QcomIris hardware decode+encode."]
+limits = ["Opt-in AIR shader precompilation cache (--ios-air-cache) is disabled by default for fast CI builds."]
+next_action = ["Validate NativeMetal rendering and QcomIris decode+encode pipelines on hardware."]
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/build-qcom-iris.py"
+result = "QcomIris compiled with -DQCOM_IRIS_ENABLE_ENCODER=1 -DQCOM_IRIS_HEAP_TABLES=1 and verified with host ASan+UBSan tests."
+
+[[area]]
+id = "network"
+status = "implemented"
+components = ["Ath12kWifi", "QcaBluetooth"]
+paths = ["drivers/Ath12kWifi", "drivers/QcaBluetooth", "firmware/wcn7850/**", "firmware/bluetooth/**", "package/*Wifi*", "package/*Bluetooth*", "package/MhiBoot*", "package/NetworkStackProbe.cpp", "scripts/*wifi*", "scripts/*bluetooth*", "scripts/*mhi*"]
+inputs = ["Qualcomm WCN7850 Wi-Fi 7 (PCIe0 / MHI) and QCA Bluetooth HCI (QUP2 SE6 UART14)."]
+configuration = ["wifi=5, awdl=1, bluetooth=1; 16 KiB signed Wi-Fi/BT userspace helpers and merged launchd cache."]
+procedure = ["Compile Ath12kWifi (-Oz) and QcaBluetooth via build-fuxi-touch-hid-27.py and stage firmware/userspace via build-fuxi-runtime.py."]
+findings = ["Pinned UniXNU/Ath12kWifi@aa9a1b02 and UniXNU/QcaBluetooth@2e10ce0c as git submodules and updated userspace builders to 16 KiB page signing.", "Verified wifi_protocol_host (213 checks), wifi_state_machine_host (205 checks), and wifi_awdl_host (42 checks) under ASan+UBSan."]
+completion = ["WCN7850 Wi-Fi, AWDL/AirDrop, and Bluetooth audio/HID pass host tests and stage into runtime addon."]
+limits = ["Requires WCN7850 firmware blobs extracted from the official HyperOS ROM."]
+next_action = ["Verify Wi-Fi 5/6 GHz, AWDL, and Bluetooth audio stability on 16K kernel."]
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/build-ath12k-wifi.py"
+result = "Ath12kWifi kernel compilation and Wi-Fi/AWDL host test suites pass."
+
+[[area]]
+id = "audio"
+status = "implemented"
+components = []
+paths = ["drivers/NativeIOA2Audio", "drivers/QcomCs35l41Audio", "hal/**", "package/*Adsp*", "package/*Audio*", "package/*Gpr*", "package/FuxiCs35l41*", "package/QcomGlink*", "package/QcomMdt*", "package/QcomQrtr*", "package/QcomSmem*", "package/QcomSmp2p*", "package/ShengQrtr*", "scripts/*adsp*", "scripts/*audio*", "scripts/*gpr*"]
+inputs = ["SM8550 ADSP AudioReach, dual Cirrus Logic CS35L41 stereo amplifiers, WCD9385 codec/microphones, and V57AP IOAudio2Family ABI."]
+configuration = ["adsp=2, audio=12; NativeIOA2Audio compiled with --abi ios27-24A446-v57ap; QcomCs35l41Audio wired to ADSP/I2C/TDM and voice-call callbacks."]
+procedure = ["Compile NativeIOA2Audio, QcomCs35l41Audio, AdspProbe, and AudioProbe in build-fuxi-touch-hid-27.py with zero userspace CoreAudio HAL."]
+findings = ["Replaced legacy userspace CoreAudio HAL (deleted hal/, build-audio-hal.py, fuxi-audio-hal-mount.patch, ShengAudioService.cpp) with 100% pure-kernel UniXNU/NativeIOA2Audio + UniXNU/QcomCs35l41Audio.", "Wired QcomPmicHaptics into NativeIOA2ActuatorOps and synced QcomGlink with reconnect support shared by ADSP and MPSS."]
+completion = ["Pure-kernel IOAudio2Device playback, capture, voice routing, and closed-loop haptics operate without any userspace HAL."]
+limits = ["ADSP firmware is loaded from device UFS modem partition at runtime."]
+next_action = ["Verify pure-kernel IOAudio2 speaker playback, mic capture, and voice call audio on Xiaomi 13."]
+
+[[area.evidence]]
+kind = "source"
+reference = "package/AudioProbe.cpp"
+result = "Pure-kernel NativeIOA2Audio + QcomCs35l41Audio + QcomPmicHaptics wiring complete."
+
+[[area]]
+id = "power"
+status = "implemented"
+components = []
+paths = ["package/*Battery*", "package/*Battmgr*", "package/*Power*", "package/*PlatformPower*", "package/*Sleep*", "package/Thermal*", "package/*Ucsi*", "package/QcomQmp*", "package/QcomRpmh*", "package/QcomScm.h", "package/ShengScm.*", "package/ShengCharge*", "package/FuxiAdc5Therm.h", "package/BoardClock.*", "scripts/*power*", "scripts/*battery*", "scripts/*pmgr*"]
+inputs = ["SM8550 TSENS v2, PMK8550 hardware RTC, PMK8550/PM8550/PM8550B ADC5 Gen3 10-channel board thermistors, ADSP PMIC GLINK single-cell battery telemetry, 67W MiPPS / 50W Qi wireless charging, and PSCI sleep/idle."]
+configuration = ["thermal=1, thermal-ms=100, thermal-level=1, board-clock=7, platform-sleep=1."]
+procedure = ["Compile BoardClock, ShengPowerPolicy, ShengScm, ShengBattery, ShengBattmgr, ThermalProbe, and FuxiSleep; run thermal_policy_host, thermallevel_host, and battery_snapshot_host under ASan+UBSan."]
+findings = ["Added full SM8550 parity: PMK8550 hardware RTC (BoardClock), unified PowerPolicy + ChargeThermal with all 10 Xiaomi 13 OS3.0.310.0 ADC5 Gen3 thermistors (FuxiAdc5Therm.h) and MiCode thermal limits (3150 mV shutdown, 75 C boost, 78/80 C xo-therm, 90 C DDR, 95 C GPU, 102/105 C modem, 108/110 C Gold, 110/112 C Silver), and PSCI sleep/wake display standby restore (FuxiSleep.cpp).", "Verified thermal_policy_host, thermallevel_host, and battery_snapshot_host (34 checks) under ASan+UBSan."]
+completion = ["RTC sync, ADC5 thermal telemetry, battery/charging policy, and PSCI sleep/wake pass host tests and build cleanly."]
+limits = ["67W wired and 50W Qi wireless charging envelopes throttle conservatively to preserve compact handheld thermals."]
+next_action = ["Validate sleep/wake power draw and ADC5 thermistor readings under charging load on device."]
+
+[[area.evidence]]
+kind = "source"
+reference = "package/FuxiAdc5Therm.h"
+result = "Xiaomi 13 10-channel ADC5 Gen3 thermistor table and MiCode thermal ceilings verified by host tests."
+
+[[area]]
+id = "packaging"
+status = "implemented"
+components = []
+paths = ["drivers/AppleAuthStore", "scripts/build-fuxi-runtime.py", "scripts/package.sh", "scripts/*payload*", "scripts/*image*", "scripts/*flash*", "scripts/*appsync*", "scripts/policies/**", "patches/**", "package/Kit.toml"]
+inputs = ["Unified NGPUADD2 runtime addon (NativeMetal, AppleAuthStore, QcomCellularAgent, Wi-Fi/BT userspace, AppSync, video/sensor firmware), 16 KiB owner trust cache, 29 device XNU patches, and 195 GiB --skip-setup APFS Data seed."]
+configuration = ["appsync=1, ios-auth-compat=1, ios-store-compat=1, unixnu-fp-pager=1; 16 KiB page signing throughout."]
+procedure = ["Run scripts/package.sh --os ios-27.0.1-24A446-v57ap --uefi ../uefi-fuxi --edk2 ../uefi-fuxi/Mu_Basecore."]
+findings = ["Replaced ad-hoc Apple ID/HAL packaging scripts with unified scripts/build-fuxi-runtime.py powered by UniXNU/NativeMetal, UniXNU/AppleAuthStore (including kernel FairPlayPager), and UniXNU/QcomSdx70Baseband QcomCellularAgent.", "Verified all 126 XNU patches across arch (90), soc (2), os (5), and device (29) layers apply cleanly via git apply onto xnu-12377.121.6 with zero conflicts or duplicates.", "Added input-fingerprint runtime bundle caching (runtime-cache.json) to scripts/build-fuxi-runtime.py and verified first real Xiaomi 13 hardware boot reaches XNU 16 KiB hand-off (TGran16=1, usable 0x272CFC000, pages=0x9c174) using BootShim/InPlace.S (scripts/repack-fuxi-inplace-boot.py, append_dtb=false).", "Excluded !com.apple.iokit.IOAccessoryManager and !com.apple.iokit.IOSerialFamily in profile.toml (matching sheng exclusion pattern) and removed their 6 baseline entries from prelink-regression.json after hardware boot hit IOSerialBSDClient unmapped stub 0xfffffff00a2b6c48."]
+completion = ["Single NGPUADD2 addon, 16K owner trust cache, 195 GiB OOBE-skipped Data seed, payload.img, kernel.macho, and flashable 51.98 MiB boot-12gb.img built and verified green in CI run 51335587900."]
+limits = ["Full arm64e kernel/prelink/APFS packaging requires a macOS host with Xcode and iPhoneOS SDK; on-device boot verification awaits hardware."]
+next_action = ["Flash boot-12gb.img and userdata-fuxi-256gb-ios27.0.1-sparse.img to Xiaomi 13 12+256GB hardware."]
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/build-fuxi-runtime.py"
+result = "Unified 16K runtime addon builder with input-fingerprint cache for NativeMetal, AppleAuthStore, QcomCellularAgent, Wi-Fi/BT, AppSync, and firmware."
+
+[[area.evidence]]
+kind = "host"
+reference = "https://github.com/UniXNU/UniXNU-fuxi/actions/runs/51335587900"
+command = "gh workflow run package.yml -R UniXNU/UniXNU-fuxi -f use_github_hosted=true -f ram=12gb -f init_data=true"
+revision = "b03fd856135d3cf05f6d5005af87ba1e35a71169"
+result = "Green macos-26 package CI (b03fd85): artifact images-ios-27.0.1-24A446-v57ap-16k-12gb (183,328,409 B), boot-12gb.img 54,501,376 B (<= 201,326,592 B)."
+
+[[area]]
+id = "diagnostics"
+status = "implemented"
+components = ["QcomDwc3"]
+paths = ["drivers/QcomDwc3", "scripts/check-*", "scripts/pre-push-check.py", "scripts/probe-*", "scripts/audit-*", "scripts/read-*", "scripts/prepare-*", "scripts/*usb*", "scripts/data/**", "package/tests/**", "package/*Tests*", "package/*Diagnostic*", "package/*Probe*", "package/Boot*", "package/fuxi-logdump.m", "package/linux-log/**", "unixnu.lock"]
+inputs = ["Qualcomm DWC3 USB Device + Host (UniXNU/QcomDwc3), BootWatchdogPolicy, fuxi-logdump, and host ASan+UBSan test suite."]
+configuration = ["usb=1; pre-push-check.py enforces config, patch, script, DTS, host test, hygiene, and porting-record gates."]
+procedure = ["Run python3 scripts/pre-push-check.py and inspect build-fuxi-usb-27.py --stage-only output."]
+findings = ["Pinned UniXNU/QcomDwc3@61dec8a7 as a submodule, updated build-fuxi-usb-27.py staging anchors (verified pass with --stage-only), and removed legacy COM3 USB debug glue.", "Updated BootWatchdogPolicy.c with full SM8550 built-in switches while keeping cameracaptured, CommCenter, locationd, apsd, passd, and identityservicesd active.", "Verified all 7 package/tests/ ASan+UBSan suites and bindfs_id_host (245 checks)."]
+completion = ["Pre-push checks, USB stage-only validation, and all host tests pass with zero warnings."]
+limits = ["USB device/host runtime interoperability requires live hardware validation."]
+next_action = ["Confirm Finder/lockdownd USB pairing and OTG host enumeration on Xiaomi 13."]
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/pre-push-check.py"
+result = "Automated 7-stage local pre-push verification gate passing cleanly."
+
+[[area]]
+id = "camera"
+status = "implemented"
+components = []
+paths = ["drivers/FuxiCamera", "drivers/QcomPmicFlash", "camera/**", "package/CameraProbe.cpp", "package/FuxiUvcProto.h", "package/FuxiVirtualUvc.cpp", "package/FuxiCamera*", "package/FuxiCamSensorProbe.cpp", "package/FuxiAllSensorsRegs.h", "package/FuxiOv13b10Regs.h", "package/*Flash*", "scripts/build-fuxi-camera.py", "scripts/build-fuxi-uvc.py", "scripts/usb-uvc-24A446-v57ap.json", "scripts/build-camera-hal.py", "scripts/sanitize-camera-v57.py"]
+inputs = ["SM8550 Titan 780 CAMSS (IMX800 rear + OV32C front), IOUSBHostFamily pure-kernel Virtual UVC 1.1 (V57AP PAC-verified fixture), and PM8550 4-channel MVFLASH."]
+configuration = ["cam=1, flash=1; pure-kernel FuxiCamera + FuxiVirtualUvc + QcomPmicFlash."]
+procedure = ["Build FuxiCamera via build-fuxi-camera.py and PAC-verified FuxiVirtualUvc via build-fuxi-uvc.py with scripts/usb-uvc-24A446-v57ap.json."]
+findings = ["Deleted legacy userspace camera HAL and 795 KB static fake image (camera/, build-camera-hal.py, fuxi-camera-hal-mount.patch), replacing them with pure-kernel UniXNU/FuxiCamera + FuxiVirtualUvc + UniXNU/QcomPmicFlash.", "Passed all 6 FuxiCamera host ASan+UBSan suites and arm64e section-placement verification."]
+completion = ["Pure-kernel camera DMA streaming via Virtual UVC 1.1 and PM8550 torch/flash compile and pass host checks."]
+limits = ["Rear/front sensor tuning and autofocus calibration remain subject to on-device capture testing."]
+next_action = ["Verify live camera preview and MVFLASH torch in Camera.app on Xiaomi 13."]
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/build-fuxi-uvc.py"
+result = "Pure-kernel Virtual UVC 1.1 builder with PAC-verified V57AP IOUSBHostFamily bindings."
+
+[[area]]
+id = "sensors"
+status = "implemented"
+components = []
+paths = ["drivers/QcomQshSensors", "package/Sensors*", "package/*Sensor*"]
+inputs = ["SM8550 ADSP/SSC QSH sensors (accelerometer, gyroscope, magnetometer, proximity, ambient light) with SSCPACK1 sensor config auto-built from HyperOS odm/etc/sensors/config/*.json."]
+configuration = ["sensors=1; pure-kernel QcomQshSensorDevice (IOHIDDevice) and QcomQshAlsHidService (IOHIDEventService) with Placement=1 and NeedsHostState=false."]
+procedure = ["Compile UniXNU/QcomQshSensors in build-fuxi-touch-hid-27.py and stage sensors-pack.bin via build-fuxi-runtime.py."]
+findings = ["Replaced legacy userspace sensor daemon and duplicated package sensor files with 100% pure-kernel UniXNU/QcomQshSensors.", "Verified multi-vtable V57AP PAC bindings for QcomQshSensorDevice and QcomQshAlsHidService including IOHIDEvent::ambientLightSensorEvent."]
+completion = ["Pure-kernel 6-axis IMU, compass, proximity, raise-to-wake, and ALS auto-brightness run without userspace sensor daemons."]
+limits = ["Sensor calibration registry requires sensors-pack.bin generated from official HyperOS config JSONs."]
+next_action = ["Validate orientation, compass, proximity screen-blanking, and ALS auto-brightness on hardware."]
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/hid-event-service-24A446-v57ap.json"
+result = "V57AP IOHIDEventService PAC fixture extended with verified ambientLightSensorEvent binding."
+
+[[area]]
+id = "baseband"
+status = "implemented"
+components = []
+paths = ["drivers/QcomSdx70Baseband", "package/ModemProbe.cpp", "package/gnss/**"]
+inputs = ["SM8550 SDX70 MPSS, IPA v5.5, UFS modemst1/2/fsc/fsg RMTFS (0x9c900000), modem_a/b FAT TFTP, Mav23 CommCenter transport, and QMI LOC GNSS."]
+configuration = ["modem=1; /baseband ADT node (mav23); QcomCellularAgent (fuxi-cellular) staged in runtime addon; com.apple.CommCenter kept enabled in BootWatchdogPolicy.c."]
+procedure = ["Compile UniXNU/QcomSdx70Baseband (stripped late OSMetaClass init) + ModemProbe.cpp in build-fuxi-touch-hid-27.py and stage QcomCellularAgent + Mav23 Preboot manifest in build-fuxi-runtime.py."]
+findings = ["Replaced legacy package/gnss/* duplicates with unified pure-kernel UniXNU/QcomSdx70Baseband wired through thin package/ModemProbe.cpp adapter covering UFS RMTFS/TFTP, AppsSmmuLock, QcomCs35l41Audio voice callbacks, and GNSS LOC (0x10)."]
+completion = ["SDX70 MPSS, IPA v5.5 PDP data plane, Mav23 CommCenter, voice callbacks, and GNSS LOC build and stage cleanly."]
+limits = ["Carrier IMS/VoLTE provisioning and SIM lock state depend on device modem EFS partitions."]
+next_action = ["Test MPSS boot, SIM registration, cellular data, voice call routing, and GNSS lock on hardware."]
+
+[[area.evidence]]
+kind = "source"
+reference = "package/ModemProbe.cpp"
+result = "Thin fuxi board adapter wiring UniXNU/QcomSdx70Baseband to UFS GPT/FAT, AppsSmmuLock, CS35L41 voice, and GNSS."

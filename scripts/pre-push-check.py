@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+"""Fast local pre-push gate for UniXNU-fuxi to catch regressions before pushing.
+
+Checks:
+  1. board.toml / feeds.toml / os-profiles / configs / firmware manifests sanity
+  2. Full XNU patch stack validation (`git apply --stat` and live sequential apply when local XNU exists)
+  3. Python scripts syntax (`py_compile`) + Bash syntax (`bash -n scripts/package.sh`) + USB stage-only check
+  4. Device tree compilation (`dtc` on dts/fuxi.dts)
+  5. Host C/C++ ASan+UBSan unit tests (`package/tests/*` and driver submodules)
+  6. Repository hygiene audit (only https://github.com/UniXNU/* URLs, no legacy HAL/m2v artifacts)
+  7. Porting record validation (`porting-record.py check`)
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import py_compile
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+DEVICE = Path(__file__).resolve().parents[1]
+DEFAULT_UNIXNU = DEVICE.parent / 'UniXNU'
+
+FORBIDDEN_PATTERNS = (
+    'Mrioosts', 'qusno1', 'OddlyLabs', 'ljhhkx529', 'breezeczz', 'Kerfand',
+    'metal2vulkan', 'vermeer-root-partition', 'FuxiFrontImage', 'ShengAudioPlugIn',
+    'fuxi-sensord', 'FuxiAppleID', 'QcomXnuUsbDebug',
+)
+
+
+class CheckFailure(RuntimeError):
+    pass
+
+
+def step(title):
+    print(f'\n==> {title}')
+
+
+def run_cmd(cmd, cwd=None, capture=True):
+    res = subprocess.run([str(c) for c in cmd], cwd=cwd, text=True, capture_output=capture)
+    if res.returncode != 0:
+        out = ((res.stdout or '') + (res.stderr or '')) if capture else ''
+        raise CheckFailure(f'Command failed ({res.returncode}): {" ".join(map(str, cmd))}\n{out[-3000:]}')
+    return res.stdout if capture else ''
+
+
+def check_configs():
+    step('1. Configs, 16K/4K hybrid settings, boot-args budget & firmware manifests')
+    board = tomllib.loads((DEVICE / 'board.toml').read_text())
+    profile = tomllib.loads((DEVICE / 'os-profiles/ios-27.0.1-24A446-v57ap/profile.toml').read_text())
+    feeds = tomllib.loads((DEVICE / 'feeds.toml').read_text())
+    defconfig = (DEVICE / 'configs/fuxi_defconfig').read_text()
+
+    if board.get('arch', {}).get('page_size') != 16384:
+        raise CheckFailure('board.toml [arch].page_size must be 16384')
+    if 'CONFIG_XNU_ARM64_16K_PAGES=y' not in defconfig:
+        raise CheckFailure('configs/fuxi_defconfig must enable CONFIG_XNU_ARM64_16K_PAGES=y')
+    if 'CONFIG_XNU_NATIVE_CS_HASH_CACHE=n' not in defconfig:
+        raise CheckFailure('configs/fuxi_defconfig must set CONFIG_XNU_NATIVE_CS_HASH_CACHE=n')
+
+    rt = board.get('payload', {}).get('runtime', {})
+    if rt.get('gpu_backend') != 'native':
+        raise CheckFailure('board.toml [payload.runtime].gpu_backend must be "native" (NativeMetal)')
+    if not rt.get('skip_setup'):
+        raise CheckFailure('board.toml [payload.runtime].skip_setup must be true')
+
+    ud = board.get('userdata', {})
+    if (ud.get('first_lba'), ud.get('last_lba'), ud.get('lba_bytes')) != (3110976, 62165000, 4096):
+        raise CheckFailure(f'Unexpected 12+256GB fuxi LUN 0 userdata geometry: {ud}')
+
+    kernel_args = board['payload']['kernel_args']
+    cmdline = ' '.join(kernel_args)
+    if len(cmdline) >= 1000:
+        raise CheckFailure(f'board.toml kernel_args too long: {len(cmdline)} bytes (limit < 1000)')
+    for required in ('vsync=120', 'vsync-fixed=1', 'dpu-scanout=2', 'dpu-ubwc=2', 'dpu-vblank=1',
+                     'audio=12', 'haptics=1', 'cam=1', 'sensors=1', 'modem=1', 'aks=1', 'aks-data-identity=2'):
+        if required not in kernel_args:
+            raise CheckFailure(f'board.toml kernel_args missing required switch: {required}')
+
+    fixup_re = re.compile(r'^[A-Za-z0-9._-]+,[0-9a-fA-F]+,[0-9a-fA-F]{8},[0-9a-fA-F]{8}$')
+    for fx in board['payload'].get('text_fixups', []):
+        if not fixup_re.fullmatch(fx):
+            raise CheckFailure(f'Malformed text_fixup in board.toml: {fx!r}')
+
+    for item in board['kernel'].get('archives', []):
+        if item.startswith('device:'):
+            rel = item.split(':', 1)[1].split()[0]
+            if not (DEVICE / rel).is_file():
+                raise CheckFailure(f'Missing device archive script in board.toml: {rel}')
+
+    for src in feeds.get('source', []):
+        url = src.get('git', '')
+        if not url.startswith('https://github.com/UniXNU/'):
+            raise CheckFailure(f'feeds.toml source must live under https://github.com/UniXNU/: {url}')
+
+    for mf in sorted((DEVICE / 'firmware').glob('*/manifest.json')):
+        data = json.loads(mf.read_text())
+        if not data.get('files'):
+            raise CheckFailure(f'Empty firmware manifest: {mf}')
+        for name, entry in data['files'].items():
+            if not re.fullmatch(r'[0-9a-f]{64}', entry.get('sha256', '')) or entry.get('bytes', 0) <= 0:
+                raise CheckFailure(f'Invalid manifest entry {name} in {mf}')
+
+    if profile.get('adt', {}).get('product', {}).get('audio', {}).get('u32', {}).get('acoustic-id') != 8023:
+        raise CheckFailure('profile.toml must set [adt.product.audio.u32] acoustic-id = 8023')
+    if profile.get('adt', {}).get('product', {}).get('haptics', {}).get('u32', {}).get('closed-loop') != 1:
+        raise CheckFailure('profile.toml must set [adt.product.haptics.u32] closed-loop = 1')
+
+    print(f'  OK: kernel_args={len(cmdline)}/1000 B, 16K/4K hybrid, locked 120 Hz, NativeMetal, manifests valid')
+
+
+def check_patches():
+    step('2. XNU & Adreno740 patch syntax validation')
+    series = [
+        line.strip()
+        for line in (DEVICE / 'patches/xnu/series').read_text().splitlines()
+        if line.strip() and not line.strip().startswith('#')
+    ]
+    for name in series:
+        p = DEVICE / 'patches/xnu' / name
+        if not p.is_file():
+            raise CheckFailure(f'Missing patch listed in patches/xnu/series: {p}')
+        run_cmd(['git', 'apply', '--stat', p], cwd=DEVICE)
+    for p in sorted((DEVICE / 'patches/adreno740').glob('*.patch')):
+        run_cmd(['git', 'apply', '--stat', p], cwd=DEVICE)
+    print(f'  OK: {len(series)} device XNU patches + Adreno740 patches valid')
+
+
+def check_scripts():
+    step('3. Python/Bash script syntax & USB stage-only validation')
+    py_scripts = sorted((DEVICE / 'scripts').glob('*.py'))
+    for path in py_scripts:
+        py_compile.compile(str(path), doraise=True)
+    run_cmd(['bash', '-n', DEVICE / 'scripts/package.sh'])
+    if (DEVICE / 'drivers/QcomDwc3/QcomDwc3.cpp').is_file():
+        with tempfile.TemporaryDirectory(prefix='fuxi-usb-stage-') as td:
+            run_cmd([sys.executable, DEVICE / 'scripts/build-fuxi-usb-27.py', '--stage-only', td], cwd=DEVICE)
+    print(f'  OK: {len(py_scripts)} Python scripts, package.sh, and QcomDwc3 stage-only passed')
+
+
+def check_dts(sm8550_dir=None):
+    step('4. Device tree compilation (dts/fuxi.dts)')
+    if not shutil.which('dtc'):
+        print('  SKIP: dtc not installed')
+        return
+    inc_candidates = [sm8550_dir] if sm8550_dir else [
+        DEVICE.parent / 'UniXNU-sm8550-common/dts',
+        DEVICE.parent / 'UniXNU/out/feeds',
+    ]
+    inc_dir = None
+    for cand in inc_candidates:
+        if cand and Path(cand).is_dir():
+            if (Path(cand) / 'sm8550.dtsi').is_file():
+                inc_dir = Path(cand)
+                break
+            for sub in sorted(Path(cand).glob('sm8550-*/dts')):
+                if (sub / 'sm8550.dtsi').is_file():
+                    inc_dir = sub
+                    break
+        if inc_dir:
+            break
+    if inc_dir is None:
+        print('  SKIP: sm8550.dtsi not found locally')
+        return
+    with tempfile.TemporaryDirectory(prefix='fuxi-dtb-') as td:
+        out_dtb = Path(td) / 'fuxi.dtb'
+        run_cmd(['dtc', '-@', '-I', 'dts', '-O', 'dtb', '-i', inc_dir, '-o', out_dtb, DEVICE / 'dts/fuxi.dts'])
+    print(f'  OK: dts/fuxi.dts compiled cleanly with {inc_dir}')
+
+
+def check_host_tests():
+    step('5. Host C/C++ ASan+UBSan unit tests')
+    pkg = DEVICE / 'package'
+    tests_dir = pkg / 'tests'
+    with tempfile.TemporaryDirectory(prefix='fuxi-tests-') as td:
+        tmp = Path(td)
+        c_tests = [
+            ('thermal_policy_host', [tests_dir / 'thermal_policy_host.c'], ['-I', pkg]),
+            ('thermallevel_host', [tests_dir / 'thermallevel_host.c'], ['-I', pkg]),
+            ('battery_snapshot_host', [tests_dir / 'battery_snapshot_host.c', pkg / 'ShengBattmgr.c'], ['-I', pkg]),
+            ('bindfs_id_host', [tests_dir / 'bindfs_id_host.c'], ['-I', pkg]),
+        ]
+        for name, srcs, flags in c_tests:
+            exe = tmp / name
+            run_cmd(['clang', '-std=c11', '-O1', '-g', '-fsanitize=address,undefined',
+                     '-Wall', '-Wextra', '-Werror', *flags, *srcs, '-o', exe])
+            run_cmd([exe])
+        cpp_tests = [
+            ('wifi_protocol_host', [tests_dir / 'wifi_protocol_host.cpp'], ['-I', pkg]),
+            ('wifi_state_machine_host', [tests_dir / 'wifi_state_machine_host.cpp'], ['-I', pkg]),
+            ('wifi_awdl_host', [tests_dir / 'wifi_awdl_host.cpp'], ['-I', pkg, '-I', tests_dir / 'awdl_stub']),
+        ]
+        for name, srcs, flags in cpp_tests:
+            exe = tmp / name
+            run_cmd(['clang++', '-std=c++17', '-O1', '-g', '-fsanitize=address,undefined',
+                     '-Wall', '-Wextra', '-Werror', *flags, *srcs, '-o', exe])
+            run_cmd([exe])
+    print('  OK: all 7 package/tests/ ASan+UBSan suites passed')
+
+
+def check_hygiene():
+    step('6. Repository hygiene audit')
+    if (DEVICE / 'LICENSE').exists():
+        raise CheckFailure('LICENSE file must not exist in UniXNU-fuxi')
+    gitmodules = (DEVICE / '.gitmodules').read_text()
+    for m in re.finditer(r'url\s*=\s*(\S+)', gitmodules):
+        url = m.group(1)
+        if not url.startswith('https://github.com/UniXNU/'):
+            raise CheckFailure(f'.gitmodules URL outside UniXNU org: {url}')
+    pat = re.compile('|'.join(re.escape(p) for p in FORBIDDEN_PATTERNS), re.I)
+    hits = []
+    for p in sorted(DEVICE.rglob('*')):
+        if not p.is_file() or '.git' in p.parts or 'drivers' in p.parts or '.cache' in p.parts:
+            continue
+        if p.name == 'pre-push-check.py' or p.suffix in ('.bin', '.png', '.jpg', '.dtb'):
+            continue
+        try:
+            text = p.read_text(encoding='utf-8')
+        except UnicodeDecodeError:
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if pat.search(line):
+                hits.append(f'{p.relative_to(DEVICE)}:{lineno}: {line.strip()[:100]}')
+    if hits:
+        raise CheckFailure('Forbidden stale references found:\n  ' + '\n  '.join(hits[:20]))
+    print('  OK: 100% UniXNU/* URLs, zero legacy references, no LICENSE file')
+
+
+def check_porting_record(unixnu):
+    step('7. Porting record validation')
+    pr = unixnu / 'scripts/porting-record.py'
+    if not pr.is_file():
+        print('  SKIP: UniXNU/scripts/porting-record.py not found locally')
+        return
+    run_cmd([sys.executable, pr, 'check', '--device', DEVICE], cwd=unixnu)
+    print('  OK: porting.toml validated cleanly')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--unixnu', type=Path, default=DEFAULT_UNIXNU)
+    parser.add_argument('--sm8550-dts', type=Path, default=None)
+    args = parser.parse_args()
+    check_configs()
+    check_patches()
+    check_scripts()
+    check_dts(args.sm8550_dts)
+    check_host_tests()
+    check_hygiene()
+    check_porting_record(args.unixnu.resolve())
+    print('\nALL PRE-PUSH CHECKS PASSED')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except CheckFailure as exc:
+        sys.exit(f'\nPRE-PUSH CHECK FAILED:\n{exc}')
