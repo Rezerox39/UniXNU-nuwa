@@ -163,7 +163,7 @@ if [ -n "${UNIXNU_FIRMWARE_DEFINES:-}" ]; then
 else
   BASE_FW_DEFINES=""
 fi
-export UNIXNU_FIRMWARE_DEFINES="${BASE_FW_DEFINES}FUXI_RAM_GB=${PRIMARY_RAM_GB}"
+export UNIXNU_FIRMWARE_DEFINES="${BASE_FW_DEFINES}NUWA_RAM_GB=${PRIMARY_RAM_GB}"
 
 RELEASE_ARGS=(release -D "$DEVICE" --os "$OS_PROFILE" --gpu-backend native)
 [ -n "$UEFI_ARG" ] && RELEASE_ARGS+=(--uefi "$UEFI_ARG")
@@ -199,7 +199,7 @@ fi
 
 python3 "$ROOT/unixnu" "${RELEASE_ARGS[@]}"
 
-WORK_DIR="$ROOT/out/fuxi/$OS_PROFILE/fuxi"
+WORK_DIR="$ROOT/out/nuwa/$OS_PROFILE/fuxi"
 INPLACE_SHIM=""
 if [ -n "$UEFI_ARG" ] && [ -f "$UEFI_ARG/BootShim/InPlace.S" ]; then
   INPLACE_SHIM="$UEFI_ARG/BootShim/InPlace.S"
@@ -211,7 +211,7 @@ if [ -f "$WORK_DIR/boot/boot.img" ]; then
   cp -f "$WORK_DIR/boot/boot.img" "$WORK_DIR/boot/boot-${PRIMARY_RAM_GB}gb.img"
   for RAM_GB in "${RAM_TARGETS[@]:1}"; do
     export FUXI_RAM_GB="$RAM_GB"
-    export UNIXNU_FIRMWARE_DEFINES="${BASE_FW_DEFINES}FUXI_RAM_GB=${RAM_GB}"
+    export UNIXNU_FIRMWARE_DEFINES="${BASE_FW_DEFINES}NUWA_RAM_GB=${RAM_GB}"
     FW_ARGS=(build firmware -D "$DEVICE" --os "$OS_PROFILE" --skip-preflight)
     IMG_ARGS=(bootimg -D "$DEVICE" --os "$OS_PROFILE" -o "$WORK_DIR/boot/boot-${RAM_GB}gb.img")
     if [ -n "$UEFI_ARG" ]; then
