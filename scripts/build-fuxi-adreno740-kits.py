@@ -18,8 +18,9 @@ from kernel_target import TRIPLE
 #   - Legacy Xiaomi HyperOS a740_zap.mbn (when supplied out-of-band via FUXI_A740_ZAP_MBN)
 FUXI_ZAP_BYTES = 12088
 FUXI_ZAP_SHA256S = {
-    'c6e6297e05dd3e97d65fa230d9a19064a6a387fec9628246ef819ff480efa282',  # OS3.0.310.0.WMCCNXM
-    '4d6dc27cd353e5833e18c7566e0d7f8d91e2357eb99dac1ff4915d7a581ed587',  # legacy HyperOS
+    'c6e6297e05dd3e97d65fa230d9a19064a6a387fec9628246ef819ff480efa282',  # OS3.0.310.0.WMCCNXM (fuxi)
+    '4d6dc27cd353e5833e18c7566e0d7f8d91e2357eb99dac1ff4915d7a581ed587',  # legacy HyperOS (fuxi)
+    '7b5be02b5aa49c8908285a2d1e8112e922d59d55ac752be5e73f38fc8f2bd963',  # Xiaomi 13 Pro (nuwa)
 }
 
 c_recipe = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o.json').read_text().strip().rstrip(','))

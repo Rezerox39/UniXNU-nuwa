@@ -441,6 +441,22 @@ jobs:
           print('Patched runner-local ipsw.py: 128 threads, 12 retries, 300s range budget')
           PY
 
+      - name: stage nuwa a740_zap.mbn from secret
+        env:
+          NUWA_A740_ZAP_B64: ${{ secrets.NUWA_A740_ZAP_B64 }}
+        run: |
+          if [ -z "$NUWA_A740_ZAP_B64" ]; then
+            echo "::notice::NUWA_A740_ZAP_B64 secret not set; falling back to default fuxi a740_zap.mbn"
+            exit 0
+          fi
+          mkdir -p device/.cache/firmware/fuxi-gpu
+          ZAP_OUT="$(pwd)/device/.cache/firmware/fuxi-gpu/a740_zap.mbn"
+          printf '%s' "$NUWA_A740_ZAP_B64" | tr -d '[:space:]' | base64 -d > "$ZAP_OUT"
+          SIZE=$(wc -c < "$ZAP_OUT" | tr -d ' ')
+          [ "$SIZE" -eq 12088 ] || { echo "Unexpected nuwa a740_zap.mbn size: $SIZE" >&2; exit 1; }
+          echo "FUXI_A740_ZAP_MBN=$ZAP_OUT" >> "$GITHUB_ENV"
+          echo "Staged nuwa a740_zap.mbn ($SIZE bytes) into $ZAP_OUT"
+
       - name: package
         working-directory: device
         env:
