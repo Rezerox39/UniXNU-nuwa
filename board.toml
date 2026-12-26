@@ -77,9 +77,9 @@ source = "device:dts/nuwa.dts"
 include_dirs = ["soc:dts"]
 
 [firmware]
-config = "fuxi"
-dsc = "Platforms/Xiaomi/fuxiPkg/fuxi.dsc"
-fd = "Build/fuxiPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+config = "nuwa"
+dsc = "Platforms/Xiaomi/nuwaPkg/nuwa.dsc"
+fd = "Build/nuwaPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
 preflight = [
   "scripts/download-fuxi-firmware.py",
   "scripts/extract-fuxi-firmware.py --delete-archive",
@@ -114,9 +114,9 @@ url = "https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS
 bytes = 8392539293
 
 [firmware.defines]
-FUXI_RAM_GB = "12"
+NUWA_RAM_GB = "12"
 SOC_TYPE = "0"
-FUXI_VENDOR_HW = "0"
+NUWA_VENDOR_HW = "0"
 DEVICE_MODEL = "0"
 USE_CUSTOM_DISPLAY_DRIVER = "0"
 ENABLE_SECUREBOOT = "0"
@@ -176,7 +176,7 @@ kernel_args = [
   "use_contiguous_hint=0",
   "native-source-storage=1",
   "native-ufs-root=1",
-  "data-persist=2",
+  "data-persist=0",
   "-apfs_shared_datavolume",
   "smp=1",
   "armcpu-spi-ipi=1",

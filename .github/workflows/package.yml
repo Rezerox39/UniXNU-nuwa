@@ -80,8 +80,8 @@ jobs:
               echo "main"
             fi
           }
-          UNIXNU_REF=$(resolve_ref "UniXNU/UniXNU" "$INPUT_UNIXNU_REF")
-          NATIVEMETAL_REF=$(resolve_ref "UniXNU/NativeMetal" "")
+          UNIXNU_REF="${INPUT_UNIXNU_REF:-ef97191f9624513d043f72de91f778d8e3f4f3d3}"
+          NATIVEMETAL_REF="13fdbead63070f54d7f0a95dfbbac80874fc1c81"
           {
             echo "unixnu_ref=$UNIXNU_REF"
             echo "nativemetal_ref=$NATIVEMETAL_REF"
@@ -92,6 +92,12 @@ jobs:
         with:
           path: device
           submodules: recursive
+      - name: apply nuwa driver patches
+        working-directory: device
+        run: |
+          for p in QcomDsiDcsDisplay FuxiFtsTouch ShengUfs; do
+            git -C "drivers/$p" apply "../../patches/nuwa-drivers/$p.patch"
+          done
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/UniXNU
@@ -105,11 +111,26 @@ jobs:
           path: NativeMetal
       - uses: actions/checkout@v4
         with:
-          repository: UniXNU/uefi-fuxi
-          ref: 979056a2c273549ba3bb467cf479e942b99b6055
-          path: uefi-fuxi
+          repository: Rezerox39/uefi-nuwa
+          ref: main
+          path: uefi-nuwa
           submodules: false
           clean: false
+      - name: pin compatible Adreno740 and GopFramebuffer SHAs
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('UniXNU/components.toml')
+          s = p.read_text()
+          for repo, sha in [
+              ('https://github.com/UniXNU/Adreno740.git', 'f24b2ab38acba6ba0bfbde88f94f1d4bed8ffd31'),
+              ('https://github.com/UniXNU/NativeMetal.git', '13fdbead63070f54d7f0a95dfbbac80874fc1c81'),
+              ('https://github.com/UniXNU/GopFramebuffer.git', '94af491449d34c9bfea33aedc6fbd6008250aa8c'),
+          ]:
+              import re
+              s = re.sub(rf'(repository = "{re.escape(repo)}"\s*\nrevision = ")[0-9a-f]{{40}}(")', rf'\g<1>{sha}\g<2>', s)
+          p.write_text(s)
+          PY
 
       - name: select Xcode
         run: |
@@ -152,13 +173,13 @@ jobs:
             rm -rf "$CACHE_ROOT/out/ipsw"
           fi
           ln -sfn "$CACHE_ROOT/ipsw" "$CACHE_ROOT/out/ipsw"
-          rm -rf UniXNU/out device/.cache/firmware UniXNU/.cache/apple-auth-deps NativeMetal/target uefi-fuxi/Build \
+          rm -rf UniXNU/out device/.cache/firmware UniXNU/.cache/apple-auth-deps NativeMetal/target uefi-nuwa/Build \
             device/drivers/Ath12kWifi/deps device/drivers/QcomIris/deps
           ln -s "$CACHE_ROOT/out" UniXNU/out
           ln -s "$CACHE_ROOT/firmware" device/.cache/firmware
           ln -s "$CACHE_ROOT/apple-auth-deps" UniXNU/.cache/apple-auth-deps
           ln -s "$CACHE_ROOT/nativemetal-target" NativeMetal/target
-          ln -s "$CACHE_ROOT/uefi-build" uefi-fuxi/Build
+          ln -s "$CACHE_ROOT/uefi-build" uefi-nuwa/Build
           if [ -d device/drivers/Ath12kWifi ]; then
             ln -s "$CACHE_ROOT/ath12k-deps" device/drivers/Ath12kWifi/deps
           fi
@@ -336,10 +357,10 @@ jobs:
         if: runner.environment != 'self-hosted'
         with:
           path: |
-            uefi-fuxi/Build/fuxiPkg
+            uefi-nuwa/Build/nuwaPkg
             UniXNU/out/feeds/mu_basecore-*/BaseTools/Source/C/bin
-          key: fuxi-uefi-v2-96e3f536-${{ inputs.ram }}-${{ hashFiles('device/board.toml', 'device/dts/nuwa.dts') }}
-          restore-keys: fuxi-uefi-v2-96e3f536-${{ inputs.ram }}-
+          key: nuwa-uefi-v1-${{ inputs.ram }}-${{ hashFiles('device/board.toml', 'device/dts/nuwa.dts') }}
+          restore-keys: nuwa-uefi-v1-${{ inputs.ram }}-
 
       - uses: actions/cache/restore@v4
         id: data-cache
@@ -440,7 +461,7 @@ jobs:
             --page-size 16k
             --ram "$RAM_TARGET"
             --unixnu ../UniXNU
-            --uefi ../uefi-fuxi
+            --uefi ../uefi-nuwa
           )
           if [ "$INIT_DATA" = true ]; then
             args+=(--init-data)
@@ -470,7 +491,7 @@ jobs:
             [ -f "UniXNU/.cache/apple-auth-deps/libmbedcrypto.a" ] && echo "apple_auth=true" || echo "apple_auth=false"
             [ -f "$WORK_DIR/tree/build/mesa-tu-ios27/build.ninja" ] && [ -f "$WORK_DIR/tree/build/mesa-tu-ios27.cross" ] && echo "runtime_deps=true" || echo "runtime_deps=false"
             [ -f "$WORK_DIR/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/startup.o.json" ] && echo "xnu=true" || echo "xnu=false"
-            [ -f "uefi-fuxi/Build/fuxiPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd" ] && echo "uefi=true" || echo "uefi=false"
+            [ -f "uefi-nuwa/Build/nuwaPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd" ] && echo "uefi=true" || echo "uefi=false"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache/save@v4
@@ -520,9 +541,9 @@ jobs:
         if: always() && runner.environment != 'self-hosted' && steps.uefi-cache.outputs.cache-hit != 'true' && steps.cache-ready.outputs.uefi == 'true'
         with:
           path: |
-            uefi-fuxi/Build/fuxiPkg
+            uefi-nuwa/Build/nuwaPkg
             UniXNU/out/feeds/mu_basecore-*/BaseTools/Source/C/bin
-          key: fuxi-uefi-v2-96e3f536-${{ inputs.ram }}-${{ hashFiles('device/board.toml', 'device/dts/nuwa.dts') }}
+          key: nuwa-uefi-v1-${{ inputs.ram }}-${{ hashFiles('device/board.toml', 'device/dts/nuwa.dts') }}
 
       - uses: actions/cache/save@v4
         if: always() && runner.environment != 'self-hosted' && steps.data-cache.outputs.cache-hit != 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''

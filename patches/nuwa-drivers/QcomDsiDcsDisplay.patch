@@ -1,0 +1,43 @@
+diff --git a/include/QcomDpu9FuxiScanout.h b/include/QcomDpu9FuxiScanout.h
+index 51884dd..849ca8d 100644
+--- a/include/QcomDpu9FuxiScanout.h
++++ b/include/QcomDpu9FuxiScanout.h
+@@ -13,9 +13,9 @@
+ extern "C" {
+ #endif
+ 
+-/* Xiaomi 13 (fuxi) physical panel and V57AP virtual canvas dimensions. */
+-#define QCOM_FUXI_PANEL_WIDTH           1080u
+-#define QCOM_FUXI_PANEL_HEIGHT          2400u
++/* Xiaomi 13 Pro (nuwa) physical panel and V57AP virtual canvas dimensions. */
++#define QCOM_FUXI_PANEL_WIDTH           1440u
++#define QCOM_FUXI_PANEL_HEIGHT          3200u
+ #define QCOM_FUXI_V57_CANVAS_WIDTH      1206u
+ #define QCOM_FUXI_V57_CANVAS_HEIGHT     2622u
+ #define QCOM_FUXI_LOCKED_HZ             120u
+diff --git a/include/QcomSamsungE6Panel.h b/include/QcomSamsungE6Panel.h
+index 901c282..af0c52d 100644
+--- a/include/QcomSamsungE6Panel.h
++++ b/include/QcomSamsungE6Panel.h
+@@ -15,9 +15,9 @@
+ extern "C" {
+ #endif
+ 
+-/* Samsung E6 AMOLED (dsi_m3_38_0c_0a_dsc_cmd) physical & timing constants. */
+-#define QCOM_E6_PANEL_WIDTH             1080u
+-#define QCOM_E6_PANEL_HEIGHT            2400u
++/* Samsung E6 LTPO AMOLED (nuwa dsi_m2_38_0c_0a_dsc_cmd) physical & timing constants. */
++#define QCOM_E6_PANEL_WIDTH             1440u
++#define QCOM_E6_PANEL_HEIGHT            3200u
+ #define QCOM_E6_HFP                     124u
+ #define QCOM_E6_HBP                     124u
+ #define QCOM_E6_HPW                     32u
+@@ -29,7 +29,7 @@ extern "C" {
+ 
+ #define QCOM_E6_DSI_CLK_HZ              1100000000u
+ #define QCOM_E6_MDP_TRANSFER_TIME_US    7300u
+-#define QCOM_E6_DSC_SLICE_WIDTH         540u
++#define QCOM_E6_DSC_SLICE_WIDTH         720u
+ #define QCOM_E6_DSC_SLICE_HEIGHT        40u
+ #define QCOM_E6_DSC_SLICE_PER_PKT       2u
+ #define QCOM_E6_DSC_BPC                 8u
