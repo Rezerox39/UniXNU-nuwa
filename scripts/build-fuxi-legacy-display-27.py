@@ -422,6 +422,19 @@ extern "C" void boot_progress_stage(const char *) {{}}
 extern "C" int boot_progress_pulse_anchor(uintptr_t,uint64_t,unsigned,unsigned,unsigned) {{return 0;}}
 extern "C" int boot_log_export_put(uint32_t,uint32_t,uint32_t,const void *,uint32_t) {{return -1;}}
 extern "C" kern_return_t iokit_physical_descriptor_close_notify(IOMemoryDescriptor *,void (*)(void *),void *) {{return KERN_NOT_SUPPORTED;}}
+// Weak null stubs for optional hooks declared __attribute__((weak_import)) in GopFramebuffer/NativeLegacyDisplay.cpp
+// so the static arm64e.kernel chained-fixup link succeeds when no strong provider is linked.
+extern "C" __attribute__((weak)) bool native_dpu_query_ubwc_surface(uint64_t,uint32_t *,uint32_t *,uint32_t *,uint32_t *) {{return false;}}
+extern "C" __attribute__((weak)) uint64_t native_legacy_surface_plane_offset(OSObject *,uint32_t) {{return 0;}}
+extern "C" __attribute__((weak)) uint64_t native_legacy_surface_plane_stride(OSObject *,uint32_t) {{return 0;}}
+extern "C" __attribute__((weak)) uint64_t native_legacy_surface_plane_width(OSObject *,uint32_t) {{return 0;}}
+extern "C" __attribute__((weak)) uint64_t native_legacy_surface_plane_height(OSObject *,uint32_t) {{return 0;}}
+extern "C" __attribute__((weak)) uint64_t native_legacy_surface_plane_element(OSObject *,uint32_t) {{return 0;}}
+extern "C" __attribute__((weak)) uint64_t native_legacy_surface_plane_size(OSObject *,uint32_t) {{return 0;}}
+extern "C" __attribute__((weak)) OSObject *native_legacy_surface_copy_value(OSObject *,const char *,uint32_t *) {{return nullptr;}}
+extern "C" __attribute__((weak)) IOReturn qcom_dsi_backlight_set_level(int32_t) {{return kIOReturnUnsupported;}}
+extern "C" __attribute__((weak)) IOReturn sheng_backlight_set_level(int32_t) {{return kIOReturnUnsupported;}}
+extern "C" __attribute__((weak)) IOReturn qcom_dsi_backlight_set_nits(int32_t) {{return kIOReturnUnsupported;}}
 {adreno_stubs}''')
 compile_cpp(support, OUT / 'LegacyDisplaySupport27.o')
 compile_cpp(keystore_source, OUT / 'KeyStoreProbe.o',
