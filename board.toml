@@ -86,6 +86,7 @@ preflight = [
   "scripts/build-fuxi-dtb.py",
 ]
 submodules = [
+  "Binaries",
   "Common/Mu",
   "Common/Mu_OEM_Sample",
   "Silicium-ACPI",
