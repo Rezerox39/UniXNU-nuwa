@@ -480,6 +480,11 @@ jobs:
           if [ -d "../$WORK_DIR/tree/build/mesa-tu-ios27" ] && [ ! -f "../$WORK_DIR/tree/build/mesa-tu-ios27.cross" ]; then
             rm -rf "../$WORK_DIR/tree/build/mesa-tu-ios27"
           fi
+          VENV="../$WORK_DIR/tree/.cache/mesa-venv"
+          if [ -d "$VENV" ] && ! "$VENV/bin/python" --version >/dev/null 2>&1; then
+            echo "Removing broken cached mesa-venv ($VENV) due to Python symlink mismatch"
+            rm -rf "$VENV"
+          fi
           rm -rf "../$WORK_DIR/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837"*
           args=(
             --os "$OS_PROFILE"
