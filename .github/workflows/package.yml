@@ -477,6 +477,15 @@ jobs:
           RAM_TARGET: ${{ inputs.ram }}
           WORK_DIR: ${{ steps.refs.outputs.work_dir }}
         run: |
+          WS="$(cd .. && pwd)"
+          for d in mesa-tu-ios27 mesa-compiler-host; do
+            BN="../$WORK_DIR/tree/build/$d/build.ninja"
+            if [ -f "$BN" ] && ! grep -qF "$WS" "$BN"; then
+              echo "Removing stale cached $d (built under a different runner path)"
+              rm -rf "../$WORK_DIR/tree/build/$d"
+              [ "$d" = "mesa-tu-ios27" ] && rm -f "../$WORK_DIR/tree/build/mesa-tu-ios27.cross"
+            fi
+          done
           if [ -d "../$WORK_DIR/tree/build/mesa-tu-ios27" ] && [ ! -f "../$WORK_DIR/tree/build/mesa-tu-ios27.cross" ]; then
             rm -rf "../$WORK_DIR/tree/build/mesa-tu-ios27"
           fi
