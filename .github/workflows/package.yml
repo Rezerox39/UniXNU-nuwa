@@ -204,10 +204,15 @@ jobs:
       - name: tools
         run: |
           if [ "${{ runner.environment }}" != "self-hosted" ] || [ -n "${{ inputs.runner_label }}" ]; then
-            HOMEBREW_NO_REQUIRE_TAP_TRUST=1 brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang erofs-utils
+            HOMEBREW_NO_REQUIRE_TAP_TRUST=1 brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang erofs-utils || true
             LLVM_PREFIX=$(brew --prefix llvm)
             LLD_PREFIX=$(brew --prefix lld)
             BISON_PREFIX=$(brew --prefix bison)
+            RUSTUP_PREFIX=$(brew --prefix rustup 2>/dev/null || true)
+            if [ -n "$RUSTUP_PREFIX" ] && [ -d "$RUSTUP_PREFIX/bin" ]; then
+              export PATH="$RUSTUP_PREFIX/bin:$PATH"
+              echo "$RUSTUP_PREFIX/bin" >> "$GITHUB_PATH"
+            fi
           else
             LLVM_PREFIX="/usr/local/opt/llvm"
             LLD_PREFIX="/usr/local/opt/lld"
